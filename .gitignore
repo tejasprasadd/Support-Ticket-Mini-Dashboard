@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+coverage
+*.log
+backend/prisma/*.db
+*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts

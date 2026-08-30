@@ -17,6 +17,11 @@ const priorityRank: Record<string, number> = { Low: 1, Medium: 2, High: 3 };
 const asDate = (value: string) => new Date(`${value}T00:00:00.000Z`);
 const ticketOutput = (ticket: any) => ({ ...ticket, dueDate: ticket.dueDate.toISOString().slice(0, 10), status: statusLabels[ticket.status] ?? ticket.status });
 const parseStatus = (value?: string) => value === 'In Progress' ? 'InProgress' : value;
+export const normalizeTicketInput = (input: unknown) => {
+  if (!input || typeof input !== 'object') return input;
+  const payload = input as Record<string, unknown>;
+  return { ...payload, ...(typeof payload.status === 'string' ? { status: parseStatus(payload.status) } : {}) };
+};
 const fields = (error: any) => Object.fromEntries(error.issues.map((i: any) => [i.path.join('.'), i.message]));
 
 app.get('/health', (_req, res) => res.json({ data: { status: 'ok' } }));
@@ -73,12 +78,12 @@ app.get('/api/tickets/export.csv', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 app.post('/api/tickets', async (req: AuthRequest, res, next) => {
-  try { const result = ticketSchema.safeParse(req.body); if (!result.success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Check the ticket fields.', fields: fields(result.error) } }); const ticket = await prisma.ticket.create({ data: { ...result.data, dueDate: asDate(result.data.dueDate) } }); res.status(201).json({ data: ticketOutput(ticket) }); } catch (error) { next(error); }
+  try { const result = ticketSchema.safeParse(normalizeTicketInput(req.body)); if (!result.success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Check the ticket fields.', fields: fields(result.error) } }); const ticket = await prisma.ticket.create({ data: { ...result.data, dueDate: asDate(result.data.dueDate) } }); res.status(201).json({ data: ticketOutput(ticket) }); } catch (error) { next(error); }
 });
 app.get('/api/tickets/:id', async (req, res, next) => { try { const ticket = await prisma.ticket.findUnique({ where: { id: req.params.id } }); if (!ticket) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Ticket not found.' } }); res.json({ data: ticketOutput(ticket) }); } catch (error) { next(error); } });
 app.patch('/api/tickets/:id', async (req: AuthRequest, res, next) => {
   try {
-    const result = ticketPatchSchema.safeParse(req.body); if (!result.success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Check the ticket fields.', fields: fields(result.error) } });
+    const result = ticketPatchSchema.safeParse(normalizeTicketInput(req.body)); if (!result.success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Check the ticket fields.', fields: fields(result.error) } });
     const current = await prisma.ticket.findUnique({ where: { id: String(req.params.id) } }); if (!current) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Ticket not found.' } });
     const data: any = { ...result.data }; if (data.dueDate) data.dueDate = asDate(data.dueDate); if (data.status) data.status = parseStatus(data.status);
     const ticket = await prisma.$transaction(async tx => { const updated = await tx.ticket.update({ where: { id: current.id }, data }); if (data.status && data.status !== current.status) await tx.ticketActivity.create({ data: { ticketId: current.id, actorId: req.user!.id, oldStatus: current.status, newStatus: data.status } }); return updated; });
